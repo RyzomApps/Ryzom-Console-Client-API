@@ -139,6 +139,10 @@ namespace API.Config
 
             try
             {
+                // a plugin folder (and its config file) may not exist yet on first run:
+                // create the parent directory so Load reports at worst 'file not found'
+                file.Directory?.Create();
+
                 config.Load(file);
             }
             catch (FileNotFoundException)
