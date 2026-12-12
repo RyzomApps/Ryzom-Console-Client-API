@@ -6,6 +6,7 @@
 // Copyright 2010 Winch Gate Property Limited
 ///////////////////////////////////////////////////////////////////
 
+using System;
 using System.Collections.Generic;
 
 namespace API.Database
@@ -62,5 +63,33 @@ namespace API.Database
         /// <param name="fallback">returned when the path is unknown, a branch, or has no value yet</param>
         /// <returns>the leaf value (Value64) or fallback</returns>
         long ReadLeaf(string path, long fallback = 0);
+
+        /// <summary>
+        /// Subscribe to value changes of one node of the server database. A leaf path
+        /// observes that leaf; a branch path observes all leaves under it (resolved at
+        /// subscribe time — nodes created later are not covered, re-subscribe to pick
+        /// them up). Same ':'-syntax and threading rules as TryGetNode.
+        /// The callback fires on the client main thread whenever the server updates the
+        /// node (or the client writes it); it receives the changed leaf's full path
+        /// (':'-separated, root-relative) and its new value. Callback exceptions are
+        /// caught and logged by the client — they never reach the network loop — but a
+        /// throwing callback only aborts its own invocation for that change.
+        /// Do not block in the callback; marshal heavy work to your own thread.
+        /// One registration per path; re-subscribing the same path fails until Unsubscribe.
+        /// Subscriptions are dropped on plugin unload only via explicit Unsubscribe —
+        /// unsubscribe in your plugin's disable/cleanup.
+        /// </summary>
+        /// <param name="path">':'-separated node path (leaf or branch)</param>
+        /// <param name="onChange">callback(fullLeafPath, newValue), main thread</param>
+        /// <returns>true when registered, false when the path is unknown or already subscribed</returns>
+        bool Subscribe(string path, Action<string, long> onChange);
+
+        /// <summary>
+        /// Remove a subscription registered by Subscribe. Best effort on the node side:
+        /// observers are removed from nodes that still exist at unsubscribe time.
+        /// </summary>
+        /// <param name="path">the exact path passed to Subscribe</param>
+        /// <returns>true when a subscription was removed, false when none existed</returns>
+        bool Unsubscribe(string path);
     }
 }
