@@ -98,6 +98,18 @@ namespace API.BotChat
         /// </summary>
         ushort CurrentSessionId { get; }
 
+        /// <summary>
+        /// True while a dynamic (bot) chat is open — set on OnDynChatOpen, cleared on
+        /// OnDynChatClose and OnSessionForceEnd. This is the open-interlocutor state the
+        /// ctrl endpoints report for dialog methods; it is independent of any trade session.
+        /// </summary>
+        bool IsBotChatOpen { get; }
+
+        /// <summary>
+        /// Entity id of the bot whose dynamic chat is currently open (0 when none).
+        /// </summary>
+        uint OpenBotChatUid { get; }
+
         /// <summary>Page id of the trade list currently loaded (0..N, read from the database).</summary>
         uint PageId { get; }
 

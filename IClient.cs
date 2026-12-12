@@ -204,6 +204,14 @@ namespace API
         string ListAllCommands();
 
         /// <summary>
+        /// Structured snapshot of all registered internal commands (primary names only,
+        /// aliases listed inside each entry, entries sorted by name).
+        /// Main-thread getter; from worker threads call via InvokeOnMainThread.
+        /// </summary>
+        /// <returns>one CommandInfo per registered primary command, never null</returns>
+        IReadOnlyList<CommandInfo> GetCommandCatalogue();
+
+        /// <summary>
         /// CommandBase runner definition.
         /// Returned string will be the output of the command
         /// </summary>
