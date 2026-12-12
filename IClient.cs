@@ -1,4 +1,11 @@
 ﻿///////////////////////////////////////////////////////////////////
+// This file contains modified code from 'Ryzom - MMORPG Framework'
+// http://dev.ryzom.com/projects/ryzom/
+// which is released under GNU Affero General Public License.
+// http://www.gnu.org/licenses/
+// Copyright 2010 Winch Gate Property Limited
+///////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////
 // This file contains modified code from 'Bukkit'
 // https://github.com/Bukkit/Bukkit
 // which is released under GNU General Public License v3.0.
@@ -96,6 +103,53 @@ namespace API
         /// </summary>
         /// <returns>true when the client has entered a game and is online</returns>
         bool IsInGame();
+
+        /// <summary>
+        /// Snapshot of the client connection state machine.
+        /// The state machine advances on the client main thread; the read itself is a
+        /// point-in-time snapshot and safe from any thread, but off-thread values may
+        /// already be stale when consumed.
+        /// </summary>
+        /// <returns>the current API-level connection state</returns>
+        API.Client.ApiConnectionState GetConnectionState();
+
+        /// <summary>
+        /// Convenience getter: GetConnectionState() == API.Client.ApiConnectionState.Connected.
+        /// </summary>
+        /// <returns>true when the connection is established and synchronized</returns>
+        bool IsConnected();
+
+        /// <summary>
+        /// Raw process startup arguments, exactly as the client process was launched.
+        /// Filled before any plugin loads, therefore safe to read from any thread.
+        /// Deliberately unparsed: plugins interpret their own flags (e.g. a trust flag)
+        /// so endpoint trust can be derived from the process, not from a config file.
+        /// </summary>
+        /// <returns>a defensive copy of the startup arguments, never null</returns>
+        System.Collections.Generic.IReadOnlyList<string> GetStartupArguments();
+
+        /// <summary>
+        /// True when the client pushes the user entity position to the server each server
+        /// tick (ClientConfig.SendPosition). Without it, plugins writing Pos/Dir/Front move
+        /// the local entity only.
+        /// Main-thread getter; from worker threads call via InvokeOnMainThread.
+        /// </summary>
+        /// <returns>true when position push to the server is enabled</returns>
+        bool IsPositionPushEnabled();
+
+        /// <summary>
+        /// Number of chat messages currently waiting in the client send queue.
+        /// Main-thread getter; from worker threads call via InvokeOnMainThread.
+        /// </summary>
+        /// <returns>queue depth, 0 when the queue is empty</returns>
+        int GetChatQueueDepth();
+
+        /// <summary>
+        /// Remaining time until the client chat queue may send its next line (throttle).
+        /// Main-thread getter; from worker threads call via InvokeOnMainThread.
+        /// </summary>
+        /// <returns>time until the next free send slot, TimeSpan.Zero when ready to send now</returns>
+        TimeSpan GetChatThrottleRemaining();
 
         /// <summary>
         /// Checks if a command (including aliases) is registered.
