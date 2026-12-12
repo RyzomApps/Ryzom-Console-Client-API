@@ -65,15 +65,20 @@ namespace API.Database
         long ReadLeaf(string path, long fallback = 0);
 
         /// <summary>
-        /// Subscribe to value changes of one node of the server database. A leaf path
-        /// observes that leaf; a branch path observes all leaves under it (resolved at
-        /// subscribe time — nodes created later are not covered, re-subscribe to pick
-        /// them up). Same ':'-syntax and threading rules as TryGetNode.
-        /// The callback fires on the client main thread whenever the server updates the
-        /// node (or the client writes it); it receives the changed leaf's full path
-        /// (':'-separated, root-relative) and its new value. Callback exceptions are
-        /// caught and logged by the client — they never reach the network loop — but a
-        /// throwing callback only aborts its own invocation for that change.
+        /// Subscribe to value changes of one node of the server database, following the
+        /// original client's two observer mechanisms:
+        /// - leaf path: direct leaf observer, the callback fires synchronously on the change
+        ///   (mid server-delta read or on a client write), like property observers;
+        /// - branch path: deferred branch observer handle — changes are marked, and the
+        ///   callback fires once per changed leaf in a batch at the client's flush points
+        ///   (after each DB delta batch, before the tick continues), like the original
+        ///   CCDBBranchObservingHandler. Leaves created after Subscribe are still observed
+        ///   (handles live on the branch); only a cleared/rebuilt branch subtree needs a
+        ///   re-subscribe. Unknown paths fail; same ':'-syntax and threading rules as TryGetNode.
+        /// The callback receives the changed leaf's full path (':'-separated, root-relative,
+        /// built from GetFullName without the SERVER root) and its new value. Callback
+        /// exceptions are caught and logged by the client — they never reach the network
+        /// loop — but a throwing callback only aborts its own invocation for that change.
         /// Do not block in the callback; marshal heavy work to your own thread.
         /// One registration per path; re-subscribing the same path fails until Unsubscribe.
         /// Subscriptions are dropped on plugin unload only via explicit Unsubscribe —
