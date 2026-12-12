@@ -1,4 +1,9 @@
-﻿///////////////////////////////////////////////////////////////////
+﻿/// <summary>
+/// Modified 2026-12-12 by RCC/API agent (Winch Gate port maintenance):
+/// MCP parity getters (connection state, startup args, chat queue, command catalogue,
+/// db read/subscribe) and GetSessionInfo (account/shard/characters snapshot).
+/// </summary>
+///////////////////////////////////////////////////////////////////
 // This file contains modified code from 'Ryzom - MMORPG Framework'
 // http://dev.ryzom.com/projects/ryzom/
 // which is released under GNU Affero General Public License.
@@ -127,6 +132,16 @@ namespace API
         /// </summary>
         /// <returns>a defensive copy of the startup arguments, never null</returns>
         System.Collections.Generic.IReadOnlyList<string> GetStartupArguments();
+
+        /// <summary>
+        /// Read-only snapshot of the session identity: account and application server from
+        /// config (known from start), the server's character list and shard names (empty
+        /// until USER_CHARS arrives), and the configured character selection.
+        /// Marshals to the client main thread; from worker threads it is blocking-safe.
+        /// Never null; its list/string fields may be empty or null per field documentation.
+        /// </summary>
+        /// <returns>current session info snapshot</returns>
+        API.Client.SessionInfo GetSessionInfo();
 
         /// <summary>
         /// True when the client pushes the user entity position to the server each server

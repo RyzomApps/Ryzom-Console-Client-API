@@ -30,7 +30,8 @@ namespace API.Database
         /// <summary>
         /// Resolve one node of the server database as a point-in-time snapshot.
         /// Paths use the native RCC syntax: ':'-separated segments, case-sensitive
-        /// (e.g. PLR:PROPERTY:HP, UI:SAVE:CHATLOG_STATE). A leading SERVER: segment
+        /// (e.g. USER:SKILL_POINTS, GROUP:0:HP, TARGET:BARS:HP). Bank names (PLR,
+        /// GUILD, ...) are NOT path segments. A leading SERVER: segment
         /// is accepted and stripped; paths otherwise resolve against the server
         /// database root directly. Unknown paths return false; no node is ever created.
         /// Threading: main-thread read (the database is written on the client main
