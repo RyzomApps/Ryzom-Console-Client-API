@@ -1,4 +1,4 @@
-﻿using API.Exceptions;
+using API.Exceptions;
 using API.Helper;
 using API.Plugins.Interfaces;
 using System;
@@ -14,10 +14,13 @@ namespace API.Plugins
     /// private dependencies are isolated and per-plugin dependency versions can coexist.
     /// </summary>
     /// <remarks>
-    /// Shared assemblies resolve from the default context, which keeps type identity
-    /// across plugins: API.dll (the plugin API) and every other plugin's main assembly
-    /// (so a hard-dependency plugin such as PathFinder can be cast to its concrete type
-    /// from another plugin). Only private third-party dependencies load per-plugin.
+    /// Type identity rules:
+    /// - API.dll always resolves from the default context (shared Plugin/IPlugin types).
+    /// - Plugins that depend on each other (plugin.yml 'depend', transitively) share one
+    ///   cluster context so cross-plugin casts like (PathFinderPlugin)GetPlugin("PathFinder")
+    ///   work; a plugin assembly is never loaded twice in the process.
+    /// - Independent plugins get their own collectible context; private third-party
+    ///   dependencies load into the plugin's own context and unload with it.
     /// </remarks>
     public class PluginClassLoader : IClassLoader
     {
@@ -27,19 +30,40 @@ namespace API.Plugins
         private readonly FileInfo _file;
 
         /// <summary>
-        /// Per-plugin load context; null while the plugin is not loaded.
+        /// Load context of this plugin's main assembly (possibly shared with its
+        /// dependency cluster); null while the plugin is not loaded.
         /// </summary>
         public AssemblyLoadContext Context { get; private set; }
 
-        /// <summary>
-        /// Plugin main assemblies share one context so cross-plugin casts keep type
-        /// identity (plugin A casting GetPlugin("B") to B's concrete type). Private
-        /// dependencies load into the plugin's own collectible <see cref="Context"/>.
-        /// </summary>
-        private static readonly AssemblyLoadContext PluginMainContext = new AssemblyLoadContext("plugins:main");
-
         public object Class { get; set; }
         private Plugin _pluginInit;
+
+        /// <summary>
+        /// Cluster contexts for plugins with hard dependencies, keyed by cluster root name.
+        /// </summary>
+        private static readonly Dictionary<string, AssemblyLoadContext> _clusterContexts = new Dictionary<string, AssemblyLoadContext>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Descriptions of all plugin main assemblies loaded so far (dependency clustering).
+        /// Populated by RegisterDescription before a cluster member is loaded.
+        /// </summary>
+        private static readonly Dictionary<string, PluginDescriptionFile> _loadedDescriptions = new Dictionary<string, PluginDescriptionFile>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Register a plugin's description before loading so dependency clusters can be
+        /// resolved: a plugin whose hard-dependency is already registered (or loaded)
+        /// joins that dependency's context instead of getting its own.
+        /// PluginManager calls this for every candidate during the scan phase.
+        /// </summary>
+        public static void RegisterDescription(PluginDescriptionFile description)
+        {
+            lock (_lock)
+            {
+                _loadedDescriptions[description.GetName()] = description;
+            }
+        }
+
+        private static readonly object _lock = new object();
 
         /// <summary>
         /// Constructor
@@ -55,10 +79,10 @@ namespace API.Plugins
             _dataFolder = dataFolder;
             _file = file;
 
-            Context = new AssemblyLoadContext($"plugin:{description.GetName()}");
+            Context = GetOrCreateMainContext(description);
             Context.Resolving += ResolvePluginDependency;
 
-            var asm = PluginMainContext.LoadFromAssemblyPath(file.FullName);
+            var asm = Context.LoadFromAssemblyPath(file.FullName);
 
             var type = asm.GetType(description.GetMain());
 
@@ -93,6 +117,77 @@ namespace API.Plugins
         }
 
         /// <summary>
+        /// The load context a plugin's main assembly lives in. Plugins connected by hard
+        /// dependencies (directly or transitively) share one cluster context so their types
+        /// keep a single identity; independent plugins get their own collectible context.
+        /// </summary>
+        private static AssemblyLoadContext GetOrCreateMainContext(PluginDescriptionFile description)
+        {
+            var name = description.GetName();
+
+            lock (_lock)
+            {
+                _loadedDescriptions[name] = description;
+
+                // Join the context of a dependency that is registered or already loaded.
+                foreach (var dep in description.GetDepend())
+                {
+                    if (_clusterContexts.TryGetValue(dep, out var existing))
+                    {
+                        _clusterContexts[name] = existing;
+                        return existing;
+                    }
+                }
+
+                // Registered or loaded plugins that (transitively) depend on this one
+                // join its new context.
+                var members = DependentsOf(name);
+                if (members.Count == 0)
+                    return new AssemblyLoadContext($"plugin:{name}");
+
+                var context = new AssemblyLoadContext($"plugins:{name}");
+                foreach (var member in members)
+                {
+                    _clusterContexts[member] = context;
+                }
+                _clusterContexts[name] = context;
+                return context;
+            }
+        }
+
+        /// <summary>
+        /// All loaded plugin names that (transitively) hard-depend on <paramref name="name"/>.
+        /// </summary>
+        private static List<string> DependentsOf(string name)
+        {
+            var result = new List<string>();
+            foreach (var pair in _loadedDescriptions)
+            {
+                if (HardDependsOn(pair.Key, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
+                    result.Add(pair.Key);
+            }
+            return result;
+        }
+
+        private static bool HardDependsOn(string plugin, string target, HashSet<string> visited)
+        {
+            if (!visited.Add(plugin))
+                return false;
+
+            if (!_loadedDescriptions.TryGetValue(plugin, out var desc))
+                return false;
+
+            foreach (var dep in desc.GetDepend())
+            {
+                if (string.Equals(dep, target, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (HardDependsOn(dep, target, visited))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Resolve a dependency of the plugin assembly. Shared code (the API, other
         /// plugins' main assemblies) falls back to its existing context; private
         /// third-party dependencies load from the plugin's own folder into its
@@ -108,10 +203,16 @@ namespace API.Plugins
                     return null;
             }
 
-            foreach (var loaded in PluginMainContext.Assemblies)
+            lock (_lock)
             {
-                if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase))
-                    return null;
+                foreach (var cluster in _clusterContexts.Values)
+                {
+                    foreach (var loaded in cluster.Assemblies)
+                    {
+                        if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase))
+                            return null;
+                    }
+                }
             }
 
             var directory = _file.Directory;
@@ -140,11 +241,31 @@ namespace API.Plugins
         }
 
         /// <summary>
-        /// Unload the plugin's assembly load context (its private dependencies become collectable).
+        /// Unload the plugin's assembly load context (its private dependencies become
+        /// collectable). Shared cluster contexts stay alive while other plugins use them.
         /// </summary>
         public void Close()
         {
-            Context?.Unload();
+            lock (_lock)
+            {
+                _loadedDescriptions.Remove(_description.GetName());
+                _clusterContexts.Remove(_description.GetName());
+
+                // Last member of the cluster gone? Unload it.
+                var stillUsed = false;
+                foreach (var other in _clusterContexts.Values)
+                {
+                    if (ReferenceEquals(other, Context))
+                    {
+                        stillUsed = true;
+                        break;
+                    }
+                }
+
+                if (!stillUsed && Context != null)
+                    Context.Unload();
+            }
+
             Context = null;
         }
 
@@ -157,4 +278,4 @@ namespace API.Plugins
             return new List<string> { Class.ToString() };
         }
     }
-}
+}
