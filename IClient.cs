@@ -1,9 +1,4 @@
-﻿/// <summary>
-/// Modified 2026-12-12 by RCC/API agent (Winch Gate port maintenance):
-/// MCP parity getters (connection state, startup args, chat queue, command catalogue,
-/// db read/subscribe) and GetSessionInfo (account/shard/characters snapshot).
-/// </summary>
-///////////////////////////////////////////////////////////////////
+﻿///////////////////////////////////////////////////////////////////
 // This file contains modified code from 'Ryzom - MMORPG Framework'
 // http://dev.ryzom.com/projects/ryzom/
 // which is released under GNU Affero General Public License.
