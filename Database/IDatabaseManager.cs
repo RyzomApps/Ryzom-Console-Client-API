@@ -91,11 +91,36 @@ namespace API.Database
         bool Subscribe(string path, Action<string, long> onChange);
 
         /// <summary>
+        /// Subscribe to value changes of every leaf under one branch of the server database,
+        /// optionally restricted to leaves whose own name is in <paramref name="leafNames"/>
+        /// (the original client's positiveLeafNameFilter — e.g. watch all of 'MISSIONS' but only
+        /// its TITLE/FINISHED/NPC_ALIAS leaves). Deferred branch observer: changed leaves are
+        /// reported once per leaf at the client's flush points, like the branch form of
+        /// Subscribe(path, ...).
+        /// The callback receives the changed leaf's full path and its new value.
+        /// The key is (path + leafNames): re-subscribing the same combination fails until
+        /// Unsubscribe(path, leafNames). Unknown branch paths fail.
+        /// </summary>
+        /// <param name="path">':'-separated branch path</param>
+        /// <param name="leafNames">leaf-name filter (single segments), or null for every leaf under the branch</param>
+        /// <param name="onChange">callback(fullLeafPath, newValue), main thread</param>
+        /// <returns>true when registered, false when the path is unknown or already subscribed</returns>
+        bool Subscribe(string path, IReadOnlyList<string> leafNames, Action<string, long> onChange);
+
+        /// <summary>
         /// Remove a subscription registered by Subscribe. Best effort on the node side:
         /// observers are removed from nodes that still exist at unsubscribe time.
         /// </summary>
         /// <param name="path">the exact path passed to Subscribe</param>
         /// <returns>true when a subscription was removed, false when none existed</returns>
         bool Unsubscribe(string path);
+
+        /// <summary>
+        /// Remove a branch subscription registered by Subscribe(path, leafNames, onChange).
+        /// </summary>
+        /// <param name="path">the exact path passed to Subscribe</param>
+        /// <param name="leafNames">the exact leaf-name filter passed to Subscribe (null matches null)</param>
+        /// <returns>true when a subscription was removed, false when none existed</returns>
+        bool Unsubscribe(string path, IReadOnlyList<string> leafNames);
     }
 }
