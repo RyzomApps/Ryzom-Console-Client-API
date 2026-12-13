@@ -4,10 +4,26 @@
 ///////////////////////////////////////////////////////////////////
 
 using System;
+using System.Collections.Generic;
 using API.Entity;
 
 namespace API.Network
 {
+    /// <summary>
+    /// One MAP_MARKS entry (core4): apartment or guild-hall marker.
+    /// </summary>
+    public struct MapMarkEntry
+    {
+        /// <summary>Mark type (0 apartment, 1 guild hall).</summary>
+        public byte Type;
+        /// <summary>X position in millimeters.</summary>
+        public int X;
+        /// <summary>Y position in millimeters.</summary>
+        public int Y;
+        /// <summary>Region place name id.</summary>
+        public string Region;
+    }
+
     /// <summary>
     /// used to control the connection
     /// </summary>
@@ -80,5 +96,41 @@ namespace API.Network
         /// </summary>
         /// <returns>'false' if the client is not connected.</returns>
         bool SendMultipartAction(byte number, short part, short nbBlock, byte[] partContent, bool allowExceedingMaxSize = true);
+
+        /// <summary>
+        /// core4 MAP_FOG: explored map chunks, chunk key to 4-bit exploration state.
+        /// Empty on atys-live (the server does not send fog).
+        /// </summary>
+        IReadOnlyDictionary<uint, byte> MapFogChunks { get; }
+
+        /// <summary>
+        /// core4 MAP_MARKS: apartment and guild-hall markers as last sent by the server.
+        /// Empty on atys-live.
+        /// </summary>
+        IReadOnlyList<MapMarkEntry> MapMarks { get; }
+
+        /// <summary>
+        /// core4 TARGET_WEAKNESS:SET: entity id of the last target weakness report
+        /// (0 when none received).
+        /// </summary>
+        uint TargetWeaknessId { get; }
+
+        /// <summary>
+        /// core4 TARGET_WEAKNESS:SET: damage percentages by damage type for the
+        /// last target weakness report.
+        /// </summary>
+        IReadOnlyList<byte> TargetWeaknessPercentages { get; }
+
+        /// <summary>
+        /// core4 TEAM:ONLINE_INIT: names of the players online on this shard
+        /// (parallel to OnlinePlayerRegions). Empty on atys-live.
+        /// </summary>
+        IReadOnlyList<string> OnlinePlayerNames { get; }
+
+        /// <summary>
+        /// core4 TEAM:ONLINE_INIT: region place name id per online player
+        /// (parallel to OnlinePlayerNames). Empty on atys-live.
+        /// </summary>
+        IReadOnlyList<string> OnlinePlayerRegions { get; }
     }
 }
