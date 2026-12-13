@@ -5,20 +5,29 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.Loader;
 
 namespace API.Plugins
 {
     /// <summary>
-    /// A ClassLoader for plugins, to allow shared classes across multiple plugins.
+    /// A ClassLoader for plugins. Each plugin gets its own AssemblyLoadContext so its
+    /// private dependencies are isolated and per-plugin dependency versions can coexist.
     /// </summary>
-    /// <remarks>Shared classes not really working (yet).</remarks>
-    /// TODO: Maybe remove the ClassLoader (since we don't need shared classes) and add the functionality to the PluginLoader
+    /// <remarks>
+    /// The shared plugin API (API.dll) is never loaded into the plugin context: it resolves
+    /// from the default context, which keeps Plugin/IPlugin type identity across plugins.
+    /// </remarks>
     public class PluginClassLoader : IClassLoader
     {
         private readonly IPluginLoader _pluginLoader;
         private readonly PluginDescriptionFile _description;
         private readonly DirectoryInfo _dataFolder;
         private readonly FileInfo _file;
+
+        /// <summary>
+        /// Per-plugin load context; null while the plugin is not loaded.
+        /// </summary>
+        public AssemblyLoadContext Context { get; private set; }
 
         public object Class { get; set; }
         private Plugin _pluginInit;
@@ -37,7 +46,10 @@ namespace API.Plugins
             _dataFolder = dataFolder;
             _file = file;
 
-            var asm = Assembly.LoadFrom(file.FullName);
+            Context = new AssemblyLoadContext($"plugin:{description.GetName()}");
+            Context.Resolving += ResolvePluginDependency;
+
+            var asm = Context.LoadFromAssemblyPath(file.FullName);
 
             var type = asm.GetType(description.GetMain());
 
@@ -69,6 +81,54 @@ namespace API.Plugins
             _pluginInit = plugin;
 
             plugin.Init(_pluginLoader, _pluginLoader.Handler, _description, _dataFolder, _file, this);
+        }
+
+        /// <summary>
+        /// Resolve a dependency of the plugin assembly from the plugin's own folder.
+        /// Shared assemblies already loaded in the default context (the plugin API) are
+        /// not duplicated here - returning null falls back to the default context.
+        /// </summary>
+        private Assembly ResolvePluginDependency(AssemblyLoadContext context, AssemblyName name)
+        {
+            var directory = _file.Directory;
+            if (directory == null)
+                return null;
+
+            foreach (var file in directory.GetFiles("*.dll"))
+            {
+                AssemblyName candidate;
+                try
+                {
+                    candidate = AssemblyName.GetAssemblyName(file.FullName);
+                }
+                catch (BadImageFormatException)
+                {
+                    continue;
+                }
+
+                if (string.Equals(candidate.Name, name.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Already loaded as the shared API? Do not load a second copy.
+                    foreach (var loaded in AssemblyLoadContext.Default.Assemblies)
+                    {
+                        if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase))
+                            return null;
+                    }
+
+                    return context.LoadFromAssemblyPath(file.FullName);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Unload the plugin's assembly load context (its private dependencies become collectable).
+        /// </summary>
+        public void Close()
+        {
+            Context?.Unload();
+            Context = null;
         }
 
         /// <summary>
