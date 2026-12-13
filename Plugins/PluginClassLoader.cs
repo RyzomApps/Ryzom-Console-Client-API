@@ -14,8 +14,10 @@ namespace API.Plugins
     /// private dependencies are isolated and per-plugin dependency versions can coexist.
     /// </summary>
     /// <remarks>
-    /// The shared plugin API (API.dll) is never loaded into the plugin context: it resolves
-    /// from the default context, which keeps Plugin/IPlugin type identity across plugins.
+    /// Shared assemblies resolve from the default context, which keeps type identity
+    /// across plugins: API.dll (the plugin API) and every other plugin's main assembly
+    /// (so a hard-dependency plugin such as PathFinder can be cast to its concrete type
+    /// from another plugin). Only private third-party dependencies load per-plugin.
     /// </remarks>
     public class PluginClassLoader : IClassLoader
     {
@@ -28,6 +30,13 @@ namespace API.Plugins
         /// Per-plugin load context; null while the plugin is not loaded.
         /// </summary>
         public AssemblyLoadContext Context { get; private set; }
+
+        /// <summary>
+        /// Plugin main assemblies share one context so cross-plugin casts keep type
+        /// identity (plugin A casting GetPlugin("B") to B's concrete type). Private
+        /// dependencies load into the plugin's own collectible <see cref="Context"/>.
+        /// </summary>
+        private static readonly AssemblyLoadContext PluginMainContext = new AssemblyLoadContext("plugins:main");
 
         public object Class { get; set; }
         private Plugin _pluginInit;
@@ -49,7 +58,7 @@ namespace API.Plugins
             Context = new AssemblyLoadContext($"plugin:{description.GetName()}");
             Context.Resolving += ResolvePluginDependency;
 
-            var asm = Context.LoadFromAssemblyPath(file.FullName);
+            var asm = PluginMainContext.LoadFromAssemblyPath(file.FullName);
 
             var type = asm.GetType(description.GetMain());
 
@@ -84,12 +93,27 @@ namespace API.Plugins
         }
 
         /// <summary>
-        /// Resolve a dependency of the plugin assembly from the plugin's own folder.
-        /// Shared assemblies already loaded in the default context (the plugin API) are
-        /// not duplicated here - returning null falls back to the default context.
+        /// Resolve a dependency of the plugin assembly. Shared code (the API, other
+        /// plugins' main assemblies) falls back to its existing context; private
+        /// third-party dependencies load from the plugin's own folder into its
+        /// collectible context.
         /// </summary>
         private Assembly ResolvePluginDependency(AssemblyLoadContext context, AssemblyName name)
         {
+            // Already loaded as shared code (the API or another plugin's main assembly)?
+            // Do not load a second copy - type identity across plugins must hold.
+            foreach (var loaded in AssemblyLoadContext.Default.Assemblies)
+            {
+                if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
+
+            foreach (var loaded in PluginMainContext.Assemblies)
+            {
+                if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
+
             var directory = _file.Directory;
             if (directory == null)
                 return null;
@@ -108,13 +132,6 @@ namespace API.Plugins
 
                 if (string.Equals(candidate.Name, name.Name, StringComparison.OrdinalIgnoreCase))
                 {
-                    // Already loaded as the shared API? Do not load a second copy.
-                    foreach (var loaded in AssemblyLoadContext.Default.Assemblies)
-                    {
-                        if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase))
-                            return null;
-                    }
-
                     return context.LoadFromAssemblyPath(file.FullName);
                 }
             }
